@@ -1,0 +1,70 @@
+name: Build iOS IPA (unsigned, sideload-ready)
+
+# Builds TeamSloppy/ExtendedReality into an unsigned .ipa for sideloading
+# with a free Apple ID (e.g. 全能签）. No code signing happens here:
+# the IPA is packaged unsigned and the sideload tool signs it on-device.
+#
+# Two deliberate simplifications for free-cert install:
+# 1. The embedded Watch app is removed before packaging. The phone app
+#    works without it (the Watch app is a companion controller); free-cert
+#    signers often choke on the nested Watch bundle.
+# 2. The app's HealthKit + App Groups entitlements are NOT embedded in an
+#    unsigned build (entitlements only enter at signing time, and the
+#    .entitlements files are build inputs, not bundle resources). The
+#    re-signing tool applies a minimal entitlement set, so HealthKit
+#    activity summary will simply show no data and the shared group
+#    container will be unavailable. Core glasses workspace, AirPods
+#    tracking, VNC and the PWA store are unaffected.
+#
+# Run from the Actions tab (workflow_dispatch) on a fork.
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate project
+        run: xcodegen generate
+
+      - name: Build (unsigned)
+        run: |
+          xcodebuild clean build \
+            -project ExtendReality.xcodeproj \
+            -scheme ExtendReality \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Package IPA
+        run: |
+          APP_PATH=$(find build/DerivedData/Build/Products/Release-iphoneos -maxdepth 1 -name "ExtendReality.app" -type d | head -n 1)
+          echo "APP_PATH=$APP_PATH"
+          test -n "$APP_PATH" || { echo "ExtendReality.app not found"; exit 1; }
+          ls "$APP_PATH"
+          rm -rf "$APP_PATH/Watch"
+          mkdir -p Payload
+          cp -r "$APP_PATH" Payload/
+          zip -r ExtendReality-unsigned.ipa Payload
+          ls -lh ExtendReality-unsigned.ipa
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: ExtendReality-unsigned-ipa
+          path: ExtendReality-unsigned.ipa
+          retention-days: 7
