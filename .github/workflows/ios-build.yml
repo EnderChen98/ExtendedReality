@@ -23,7 +23,10 @@ on:
 
 jobs:
   build:
-    runs-on: macos-latest
+    # macos-latest (26) had no free arm64 capacity on 2026-12-03 06:00 CST:
+    # two runs queued ~15 min then cancelled with 0 steps. Pin macos-15 to
+    # try a different runner fleet.
+    runs-on: macos-15
     steps:
       - name: Checkout
         uses: actions/checkout@v4
